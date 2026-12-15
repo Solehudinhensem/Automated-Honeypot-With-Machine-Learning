@@ -1,0 +1,1586 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OpenCanary Honeypot Dashboard</title>
+    <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css">
+    <style>
+        :root {
+            --bg-dark: #0a0e17;
+            --bg-card: #141d2b;
+            --text-primary: #e0e7f0;
+            --text-secondary: #8b9bb5;
+            --accent: #00d4ff;
+            --accent-hover: #00b8e6;
+            --border-color: #1e2d3d;
+            --success: #00e676;
+            --warning: #ffd740;
+            --danger: #ff5252;
+            --selected-bg: rgba(0, 212, 255, 0.15);
+        }
+        
+        body {
+            background-color: var(--bg-dark);
+            color: var(--text-primary);
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            padding-bottom: 20px;
+        }
+        
+        .navbar {
+            background: linear-gradient(135deg, #0a0e17 0%, #141d2b 100%) !important;
+            border-bottom: 2px solid var(--accent);
+            padding: 8px 16px;
+        }
+        
+        .navbar-brand {
+            color: var(--accent) !important;
+            font-weight: bold;
+            font-size: 1.2rem;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        
+        .navbar-brand i {
+            margin-right: 4px;
+        }
+        
+        .navbar-brand .refresh-btn {
+            background: rgba(0, 212, 255, 0.1);
+            border: 1px solid var(--accent);
+            color: var(--accent);
+            border-radius: 50%;
+            width: 28px;
+            height: 28px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.8rem;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            padding: 0;
+            margin-left: 8px;
+        }
+        
+        .navbar-brand .refresh-btn:hover {
+            background: var(--accent);
+            color: var(--bg-dark);
+            transform: rotate(180deg);
+        }
+        
+        .navbar-brand .refresh-btn.spinning {
+            animation: spin 0.6s ease;
+        }
+        
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        
+        .stat-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 12px 16px;
+            margin-bottom: 12px;
+            transition: all 0.3s ease;
+        }
+        
+        .stat-card:hover {
+            transform: translateY(-3px);
+            box-shadow: 0 8px 20px rgba(0, 212, 255, 0.08);
+            border-color: var(--accent);
+        }
+        
+        .stat-icon {
+            font-size: 1.5rem;
+            color: var(--accent);
+            margin-bottom: 4px;
+        }
+        
+        .stat-value {
+            font-size: 1.8rem;
+            font-weight: bold;
+            color: var(--text-primary);
+            line-height: 1.2;
+        }
+        
+        .stat-label {
+            color: var(--text-secondary);
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        
+        .chart-container {
+            background: var(--bg-card);
+            border-radius: 8px;
+            padding: 12px;
+            border: 1px solid var(--border-color);
+            margin-bottom: 12px;
+        }
+        
+        .chart-container h6 {
+            font-size: 0.85rem;
+            margin-bottom: 8px;
+            color: var(--accent);
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 6px;
+        }
+        
+        .chart-container canvas {
+            max-height: 150px !important;
+            max-width: 100% !important;
+        }
+        
+        .live-indicator {
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            background: #00e676;
+            border-radius: 50%;
+            margin-right: 6px;
+            animation: pulse 1.5s ease-in-out infinite;
+        }
+        
+        @keyframes pulse {
+            0% { opacity: 1; }
+            50% { opacity: 0.3; }
+            100% { opacity: 1; }
+        }
+        
+        .event-table {
+            background: var(--bg-card);
+            border-radius: 8px;
+            overflow: hidden;
+            border: 1px solid var(--border-color);
+        }
+        
+        .event-table th {
+            background: rgba(0, 212, 255, 0.08);
+            color: var(--accent);
+            border-bottom: 2px solid var(--accent);
+            padding: 8px 12px;
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        
+        .event-table td {
+            padding: 6px 12px;
+            border-bottom: 1px solid var(--border-color);
+            vertical-align: middle;
+            font-size: 0.85rem;
+        }
+        
+        .event-table tr:hover {
+            background: rgba(0, 212, 255, 0.05);
+        }
+        
+        .event-table tr.selected {
+            background: var(--selected-bg) !important;
+            border-left: 3px solid var(--accent);
+        }
+        
+        .event-table tr.selected td:first-child {
+            border-left: 3px solid var(--accent);
+        }
+        
+        .badge-service {
+            background: var(--accent);
+            color: var(--bg-dark);
+            font-weight: bold;
+            padding: 3px 10px;
+            border-radius: 16px;
+            font-size: 0.7rem;
+        }
+        
+        .badge-ip {
+            background: rgba(0, 212, 255, 0.15);
+            color: var(--accent);
+            padding: 3px 10px;
+            border-radius: 16px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.75rem;
+        }
+        
+        .credential-badge {
+            background: rgba(255, 215, 64, 0.15);
+            color: var(--warning);
+            padding: 2px 8px;
+            border-radius: 10px;
+            font-size: 0.75rem;
+        }
+        
+        .section-title {
+            color: var(--accent);
+            border-bottom: 2px solid var(--accent);
+            padding-bottom: 6px;
+            margin-bottom: 12px;
+            font-size: 0.9rem;
+        }
+        
+        .scrollable-table {
+            max-height: 350px;
+            overflow-y: auto;
+        }
+        
+        .scrollable-table::-webkit-scrollbar {
+            width: 6px;
+        }
+        
+        .scrollable-table::-webkit-scrollbar-track {
+            background: var(--bg-dark);
+        }
+        
+        .scrollable-table::-webkit-scrollbar-thumb {
+            background: var(--accent);
+            border-radius: 3px;
+        }
+        
+        .alert-new-event {
+            animation: flashRow 0.8s ease;
+        }
+        
+        @keyframes flashRow {
+            0% { background: rgba(0, 212, 255, 0.2); }
+            100% { background: transparent; }
+        }
+        
+        .footer-text {
+            color: var(--text-secondary);
+            font-size: 0.7rem;
+            text-align: center;
+            padding: 12px 0;
+            border-top: 1px solid var(--border-color);
+            margin-top: 20px;
+        }
+        
+        .empty-state {
+            text-align: center;
+            padding: 20px;
+            color: var(--text-secondary);
+            font-size: 0.85rem;
+        }
+        
+        .empty-state i {
+            font-size: 2rem;
+            margin-bottom: 10px;
+            color: var(--border-color);
+        }
+        
+        .list-group-item {
+            background: transparent !important;
+            border-color: var(--border-color) !important;
+            color: var(--text-primary) !important;
+            padding: 6px 12px !important;
+            font-size: 0.8rem;
+        }
+        
+        .list-group-item .badge {
+            font-size: 0.7rem;
+        }
+        
+        .btn-sm-custom {
+            padding: 3px 10px;
+            font-size: 0.7rem;
+        }
+        
+        .stat-row {
+            margin-bottom: 8px;
+        }
+        
+        .compact-card {
+            padding: 8px 12px;
+            margin-bottom: 8px;
+        }
+        
+        .selection-toolbar {
+            background: rgba(0, 212, 255, 0.05);
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            padding: 6px 12px;
+            margin-bottom: 10px;
+            display: none;
+            align-items: center;
+            gap: 10px;
+        }
+        
+        .selection-toolbar.show {
+            display: flex;
+        }
+        
+        .selection-toolbar .badge {
+            font-size: 0.75rem;
+        }
+        
+        .checkbox-column {
+            width: 30px;
+            text-align: center;
+        }
+        
+        .checkbox-column input[type="checkbox"] {
+            accent-color: var(--accent);
+            width: 16px;
+            height: 16px;
+            cursor: pointer;
+        }
+        
+        .checkbox-column input[type="checkbox"]:checked {
+            accent-color: var(--accent);
+        }
+        
+        .select-all-checkbox {
+            accent-color: var(--accent);
+            width: 16px;
+            height: 16px;
+            cursor: pointer;
+        }
+        
+        .live-badge {
+            background: var(--success);
+            color: var(--bg-dark);
+            font-size: 0.6rem;
+            padding: 2px 8px;
+            border-radius: 10px;
+            font-weight: bold;
+            animation: pulse 1.5s ease-in-out infinite;
+        }
+        
+        .toast-container {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            z-index: 9999;
+            max-width: 400px;
+        }
+        
+        .toast-item {
+            background: var(--bg-card);
+            color: var(--text-primary);
+            padding: 12px 20px;
+            border-radius: 8px;
+            border-left: 4px solid var(--accent);
+            box-shadow: 0 4px 20px rgba(0,0,0,0.5);
+            font-size: 0.9rem;
+            margin-bottom: 8px;
+            animation: slideIn 0.3s ease;
+        }
+        
+        .toast-item.success { border-left-color: #00e676; }
+        .toast-item.danger { border-left-color: #ff5252; }
+        .toast-item.info { border-left-color: #00d4ff; }
+        .toast-item.warning { border-left-color: #ffd740; }
+        
+        @keyframes slideIn {
+            from { transform: translateX(100px); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+        @keyframes slideOut {
+            from { transform: translateX(0); opacity: 1; }
+            to { transform: translateX(100px); opacity: 0; }
+        }
+        
+
+        /* ===== Attack Filter Sidebar ===== */
+        .attack-sidebar {
+            position: fixed;
+            top: 58px;
+            left: 0;
+            width: 210px;
+            height: calc(100vh - 58px);
+            background: #0f1724;
+            border-right: 1px solid var(--border-color);
+            padding: 18px 12px;
+            z-index: 1000;
+            overflow-y: auto;
+        }
+        .attack-sidebar-title {
+            color: var(--accent);
+            font-size: 0.85rem;
+            font-weight: bold;
+            text-transform: uppercase;
+            letter-spacing: 0.6px;
+            margin: 4px 8px 12px;
+        }
+        .attack-filter {
+            width: 100%;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            background: transparent;
+            border: 1px solid transparent;
+            color: var(--text-secondary);
+            border-radius: 7px;
+            padding: 10px 12px;
+            margin-bottom: 7px;
+            cursor: pointer;
+            text-align: left;
+            font-size: 0.82rem;
+            transition: all 0.2s ease;
+        }
+        .attack-filter i { width: 20px; text-align: center; font-size: 1rem; }
+        .attack-filter:hover {
+            color: var(--text-primary);
+            background: rgba(0, 212, 255, 0.08);
+            border-color: var(--border-color);
+        }
+        .attack-filter.active {
+            color: var(--accent);
+            background: var(--selected-bg);
+            border-color: var(--accent);
+            box-shadow: 0 0 10px rgba(0, 212, 255, 0.08);
+        }
+        .attack-filter .filter-count {
+            margin-left: auto;
+            min-width: 25px;
+            text-align: center;
+            font-size: 0.68rem;
+            background: #1d3557;
+            color: var(--text-primary);
+            border-radius: 12px;
+            padding: 2px 6px;
+        }
+        .attack-filter.active .filter-count {
+            background: var(--accent);
+            color: var(--bg-dark);
+        }
+        .sidebar-divider {
+            border-top: 1px solid var(--border-color);
+            margin: 15px 8px;
+        }
+        .sidebar-info {
+            color: var(--text-secondary);
+            font-size: 0.68rem;
+            line-height: 1.5;
+            padding: 0 8px;
+        }
+        .main-content { margin-left: 210px; }
+
+        @media (max-width: 768px) {
+            .attack-sidebar {
+                position: relative;
+                top: auto;
+                width: 100%;
+                height: auto;
+                border-right: none;
+                border-bottom: 1px solid var(--border-color);
+                padding: 10px;
+            }
+            .attack-filter {
+                width: auto;
+                display: inline-flex;
+                margin: 3px;
+                padding: 7px 10px;
+            }
+            .attack-filter .filter-count { display: none; }
+            .main-content { margin-left: 0; }
+            .sidebar-divider, .sidebar-info { display: none; }
+        }
+
+        @media (max-width: 768px) {
+            .chart-container canvas {
+                max-height: 120px !important;
+            }
+            .stat-value {
+                font-size: 1.4rem;
+            }
+            .stat-label {
+                font-size: 0.65rem;
+            }
+            .selection-toolbar {
+                flex-wrap: wrap;
+            }
+        }
+
+        /* Dropdown for export options */
+        .export-dropdown {
+            position: relative;
+            display: inline-block;
+        }
+        .export-dropdown .dropdown-menu-custom {
+            position: absolute;
+            right: 0;
+            top: 100%;
+            margin-top: 4px;
+            background: #1e2d3d;
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            padding: 6px 0;
+            min-width: 140px;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.6);
+            z-index: 1050;
+            display: none;
+        }
+        .export-dropdown .dropdown-menu-custom.show {
+            display: block;
+        }
+        .export-dropdown .dropdown-item-custom {
+            display: block;
+            width: 100%;
+            padding: 8px 16px;
+            background: transparent;
+            border: none;
+            color: var(--text-primary);
+            font-size: 0.8rem;
+            text-align: left;
+            cursor: pointer;
+            transition: background 0.2s;
+            white-space: nowrap;
+        }
+        .export-dropdown .dropdown-item-custom:hover {
+            background: rgba(0, 212, 255, 0.12);
+            color: var(--accent);
+        }
+        .export-dropdown .dropdown-item-custom i {
+            width: 20px;
+            margin-right: 8px;
+        }
+    </style>
+</head>
+<body>
+    <!-- Navbar -->
+    <nav class="navbar navbar-dark">
+        <div class="container-fluid">
+            <span class="navbar-brand">
+                <i class="bi bi-shield-lock"></i>
+                OpenCanary Dashboard
+                <button class="refresh-btn" id="manualRefreshBtn" onclick="manualRefresh()" title="Refresh dashboard">
+                    <i class="bi bi-arrow-clockwise"></i>
+                </button>
+            </span>
+            <div>
+                <span class="live-indicator"></span>
+                <span style="color: var(--text-secondary); font-size: 0.8rem;">Live</span>
+                <span class="badge bg-primary ms-2" id="eventCount" style="font-size: 0.7rem;">0</span>
+                <span class="badge live-badge ms-2" id="liveStatus">LIVE</span>
+            </div>
+        </div>
+    </nav>
+
+
+    <!-- Attack Filter Sidebar -->
+    <aside class="attack-sidebar">
+        <div class="attack-sidebar-title">
+            <i class="bi bi-filter-circle"></i> Attack Filter
+        </div>
+
+        <button class="attack-filter active" data-filter="ALL" onclick="setAttackFilter('ALL')">
+            <i class="bi bi-grid-3x3-gap"></i>
+            <span>All Attacks</span>
+            <span class="filter-count" id="count-ALL">0</span>
+        </button>
+
+        <button class="attack-filter" data-filter="HTTPS" onclick="setAttackFilter('HTTPS')">
+            <i class="bi bi-globe2"></i>
+            <span>HTTPS</span>
+            <span class="filter-count" id="count-HTTPS">0</span>
+        </button>
+
+        <button class="attack-filter" data-filter="TELNET" onclick="setAttackFilter('TELNET')">
+            <i class="bi bi-terminal"></i>
+            <span>TELNET</span>
+            <span class="filter-count" id="count-TELNET">0</span>
+        </button>
+
+        <button class="attack-filter" data-filter="SSH" onclick="setAttackFilter('SSH')">
+            <i class="bi bi-shield-lock"></i>
+            <span>SSH</span>
+            <span class="filter-count" id="count-SSH">0</span>
+        </button>
+
+        <button class="attack-filter" data-filter="PORT" onclick="setAttackFilter('PORT')">
+            <i class="bi bi-diagram-3"></i>
+            <span>PORT</span>
+            <span class="filter-count" id="count-PORT">0</span>
+        </button>
+
+        <div class="sidebar-divider"></div>
+        <div class="sidebar-info">
+            <i class="bi bi-info-circle"></i>
+            Select an attack type to display only the related events, statistics, charts and credentials.
+        </div>
+    </aside>
+
+    <div class="main-content">
+
+    <div class="container-fluid px-3 mt-2">
+        <!-- Statistics Row -->
+        <div class="row stat-row">
+            <div class="col-6 col-md-3">
+                <div class="stat-card compact-card">
+                    <div class="stat-icon"><i class="bi bi-activity"></i></div>
+                    <div class="stat-value" id="totalAttacks">0</div>
+                    <div class="stat-label">Total Attacks</div>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="stat-card compact-card">
+                    <div class="stat-icon"><i class="bi bi-globe"></i></div>
+                    <div class="stat-value" id="uniqueIPs">0</div>
+                    <div class="stat-label">Unique Attackers</div>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="stat-card compact-card">
+                    <div class="stat-icon"><i class="bi bi-server"></i></div>
+                    <div class="stat-value" id="servicesAttacked">0</div>
+                    <div class="stat-label">Services Attacked</div>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="stat-card compact-card">
+                    <div class="stat-icon"><i class="bi bi-clock-history"></i></div>
+                    <div class="stat-value" id="eventsToday">0</div>
+                    <div class="stat-label">Events Today</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Charts Row -->
+        <div class="row">
+            <div class="col-md-8">
+                <div class="chart-container">
+                    <h6><i class="bi bi-bar-chart"></i> Hourly Attack Pattern</h6>
+                    <canvas id="hourlyChart"></canvas>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="chart-container">
+                    <h6><i class="bi bi-diagram-2"></i> Top Services</h6>
+                    <canvas id="servicesChart"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <!-- Credentials Row -->
+        <div class="row">
+            <div class="col-md-6">
+                <div class="stat-card">
+                    <h6 class="section-title"><i class="bi bi-person-badge"></i> Top Usernames</h6>
+                    <div id="topUsernames">
+                        <div class="empty-state">
+                            <i class="bi bi-inbox"></i>
+                            <p>No credentials captured</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="stat-card">
+                    <h6 class="section-title"><i class="bi bi-key"></i> Top Passwords</h6>
+                    <div id="topPasswords">
+                        <div class="empty-state">
+                            <i class="bi bi-inbox"></i>
+                            <p>No credentials captured</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Events Table with Selection -->
+        <div class="row">
+            <div class="col-12">
+                <div class="stat-card">
+                    <h6 class="section-title">
+                        <i class="bi bi-list-ul"></i> Recent Events
+                        <span class="float-end">
+                            <!-- Export Dropdown -->
+                            <div class="export-dropdown" id="exportDropdownWrapper">
+                                <button class="btn btn-sm btn-outline-success btn-sm-custom" onclick="toggleExportDropdown(event)" id="exportDropdownBtn" disabled>
+                                    <i class="bi bi-download"></i> Export (<span id="selectedCount">0</span>) <i class="bi bi-caret-down-fill" style="font-size:0.55rem;margin-left:2px;"></i>
+                                </button>
+                                <div class="dropdown-menu-custom" id="exportDropdownMenu">
+                                    <button class="dropdown-item-custom" onclick="exportSelected('json')">
+                                        <i class="bi bi-filetype-json"></i> Export as JSON
+                                    </button>
+                                    <button class="dropdown-item-custom" onclick="exportSelected('csv')">
+                                        <i class="bi bi-filetype-csv"></i> Export as Excel (CSV)
+                                    </button>
+                                </div>
+                            </div>
+                            <button class="btn btn-sm btn-outline-danger btn-sm-custom" onclick="deleteSelected()" id="deleteSelectedBtn" disabled>
+                                <i class="bi bi-trash"></i> Delete (<span id="selectedCount2">0</span>)
+                            </button>
+                        </span>
+                    </h6>
+                    
+                    <!-- Selection Toolbar -->
+                    <div class="selection-toolbar" id="selectionToolbar">
+                        <span><i class="bi bi-check2-square"></i> <span id="selectedCount3">0</span> event(s) selected</span>
+                        <div class="export-dropdown">
+                            <button class="btn btn-sm btn-outline-success btn-sm-custom" onclick="toggleExportDropdown(event)">
+                                <i class="bi bi-download"></i> Export <i class="bi bi-caret-down-fill" style="font-size:0.55rem;margin-left:2px;"></i>
+                            </button>
+                            <div class="dropdown-menu-custom" id="exportDropdownMenu2">
+                                <button class="dropdown-item-custom" onclick="exportSelected('json')">
+                                    <i class="bi bi-filetype-json"></i> Export as JSON
+                                </button>
+                                <button class="dropdown-item-custom" onclick="exportSelected('csv')">
+                                    <i class="bi bi-filetype-csv"></i> Export as Excel (CSV)
+                                </button>
+                            </div>
+                        </div>
+                        <button class="btn btn-sm btn-outline-danger btn-sm-custom" onclick="deleteSelected()">
+                            <i class="bi bi-trash"></i> Delete
+                        </button>
+                        <button class="btn btn-sm btn-outline-secondary btn-sm-custom" onclick="clearSelection()">
+                            <i class="bi bi-x"></i> Clear
+                        </button>
+                    </div>
+                    
+                    <div class="table-responsive scrollable-table">
+                        <table class="table event-table table-dark table-hover" id="eventTable">
+                            <thead>
+                                <tr>
+                                    <th class="checkbox-column">
+                                        <input type="checkbox" class="select-all-checkbox" id="selectAll" onchange="toggleSelectAll()">
+                                    </th>
+                                    <th>Time</th>
+                                    <th>Source IP</th>
+                                    <th>Service</th>
+                                    <th>Username</th>
+                                    <th>Password</th>
+                                </tr>
+                            </thead>
+                            <tbody id="eventTableBody">
+                                <tr>
+                                    <td colspan="6" class="text-center text-secondary">Loading events...</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="footer-text">
+            <i class="bi bi-shield-fill-check"></i> OpenCanary Honeypot Monitor &bull; Real-time attack tracking &bull; <span id="lastUpdate">Last update: Just now</span>
+        </div>
+    </div>
+
+    <!-- Toast Container -->
+    <div class="toast-container" id="toastContainer"></div>
+
+    <script>
+        const socket = io();
+        let events = [];
+        let selectedEvents = new Set();
+        let hourlyChart = null;
+        let servicesChart = null;
+        let isRefreshing = false;
+
+        // ===== Attack Filter =====
+        let currentAttackFilter = 'ALL';
+
+        // ===== Export Dropdown toggle =====
+        function toggleExportDropdown(event) {
+            event.stopPropagation();
+            const menu1 = document.getElementById('exportDropdownMenu');
+            const menu2 = document.getElementById('exportDropdownMenu2');
+            // Close all first
+            document.querySelectorAll('.dropdown-menu-custom').forEach(m => m.classList.remove('show'));
+            // Determine which button was clicked by finding the nearest dropdown
+            const btn = event.currentTarget;
+            const wrapper = btn.closest('.export-dropdown');
+            if (wrapper) {
+                const menu = wrapper.querySelector('.dropdown-menu-custom');
+                if (menu) menu.classList.toggle('show');
+            }
+        }
+
+        // Close dropdown when clicking outside
+        document.addEventListener('click', function(e) {
+            if (!e.target.closest('.export-dropdown')) {
+                document.querySelectorAll('.dropdown-menu-custom').forEach(m => m.classList.remove('show'));
+            }
+        });
+
+        function getAttackType(event) {
+            const service = String(event?.service || '').toLowerCase().trim();
+            const logType = String(event?.logtype || event?.log_type || '').toLowerCase();
+
+            // HTTPS / web attacks
+            if (
+                service === 'https' ||
+                service.includes('https') ||
+                service === 'http' ||
+                service.includes('http') ||
+                service.includes('web')
+            ) {
+                return 'HTTPS';
+            }
+
+            // Telnet attacks
+            if (service === 'telnet' || service.includes('telnet')) {
+                return 'TELNET';
+            }
+
+            // SSH attacks
+            if (service === 'ssh' || service.includes('ssh')) {
+                return 'SSH';
+            }
+
+            // Port scanning / port-service discovery.
+            // IMPORTANT: Do NOT check dst_port/port here because every
+            // SSH/Telnet/HTTP event also has a destination port.
+            if (
+                service.includes('portscan') ||
+                service.includes('port scan') ||
+                service.includes('scan') ||
+                service === 'port' ||
+                service.includes('port-') ||
+                service.includes('port_') ||
+                logType.includes('portscan') ||
+                logType.includes('port_scan') ||
+                logType.includes('port scan')
+            ) {
+                return 'PORT';
+            }
+
+            // If OpenCanary sends an unknown service, don't turn it into
+            // PORT just because it contains a port number.
+            return 'PORT';
+        }
+
+        function getFilteredEvents() {
+            return currentAttackFilter === 'ALL'
+                ? events
+                : events.filter(event => getAttackType(event) === currentAttackFilter);
+        }
+
+        function updateFilterCounts() {
+            const counts = { ALL: events.length, HTTPS: 0, TELNET: 0, SSH: 0, PORT: 0 };
+
+            events.forEach(event => {
+                const type = getAttackType(event);
+                if (counts[type] !== undefined) counts[type]++;
+            });
+
+            Object.entries(counts).forEach(([type, count]) => {
+                const el = document.getElementById(`count-${type}`);
+                if (el) el.textContent = count;
+            });
+        }
+
+        function setAttackFilter(filter) {
+            currentAttackFilter = filter;
+
+            document.querySelectorAll('.attack-filter').forEach(button => {
+                button.classList.toggle('active', button.dataset.filter === filter);
+            });
+
+            clearSelection();
+            renderEvents();
+            updateFilteredDashboard();
+        }
+
+        function parseEventDate(timestamp) {
+            if (!timestamp) return null;
+
+            try {
+                if (typeof timestamp === 'number') {
+                    const d = new Date(timestamp);
+                    return isNaN(d.getTime()) ? null : d;
+                }
+
+                if (typeof timestamp === 'string') {
+                    const cleanTs = timestamp
+                        .replace('T', ' ')
+                        .replace(/[+-]\d{2}:\d{2}$/, '')
+                        .replace('Z', '');
+                    const d = new Date(cleanTs);
+                    return isNaN(d.getTime()) ? null : d;
+                }
+
+                if (timestamp instanceof Date) {
+                    return isNaN(timestamp.getTime()) ? null : timestamp;
+                }
+            } catch (e) {}
+
+            return null;
+        }
+
+        function updateFilteredDashboard() {
+            const filtered = getFilteredEvents();
+
+            const stats = {
+                total_attacks: filtered.length,
+                unique_ips: new Set(filtered.map(e => e.src_ip).filter(Boolean)).size,
+                services: {},
+                top_passwords: {},
+                top_usernames: {},
+                hourly_attacks: {}
+            };
+
+            filtered.forEach(event => {
+                const service = event.service || 'Unknown';
+                stats.services[service] = (stats.services[service] || 0) + 1;
+
+                if (event.username) {
+                    stats.top_usernames[event.username] =
+                        (stats.top_usernames[event.username] || 0) + 1;
+                }
+
+                if (event.password) {
+                    stats.top_passwords[event.password] =
+                        (stats.top_passwords[event.password] || 0) + 1;
+                }
+
+                const date = parseEventDate(event.timestamp);
+                if (date) {
+                    const hour = date.getHours();
+                    stats.hourly_attacks[hour] =
+                        (stats.hourly_attacks[hour] || 0) + 1;
+                }
+            });
+
+            updateStats(stats);
+        }
+
+        function getFilteredTodayCount() {
+            const today = new Date().toDateString();
+
+            return getFilteredEvents().filter(event => {
+                const date = parseEventDate(event.timestamp);
+                return date && date.toDateString() === today;
+            }).length;
+        }
+
+
+        // Initialize charts
+        function initCharts() {
+            const ctx1 = document.getElementById('hourlyChart').getContext('2d');
+            hourlyChart = new Chart(ctx1, {
+                type: 'bar',
+                data: {
+                    labels: Array.from({length: 24}, (_, i) => `${i}h`),
+                    datasets: [{
+                        label: 'Attacks',
+                        data: Array(24).fill(0),
+                        backgroundColor: 'rgba(0, 212, 255, 0.7)',
+                        borderColor: 'rgba(0, 212, 255, 1)',
+                        borderWidth: 1,
+                        borderRadius: 2
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: true,
+                    aspectRatio: 2.5,
+                    plugins: {
+                        legend: { display: false }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            ticks: { 
+                                color: '#8b9bb5',
+                                font: { size: 8 },
+                                stepSize: 1
+                            },
+                            grid: { color: 'rgba(255,255,255,0.05)' }
+                        },
+                        x: {
+                            ticks: { 
+                                color: '#8b9bb5',
+                                font: { size: 7 },
+                                maxRotation: 45
+                            },
+                            grid: { display: false }
+                        }
+                    }
+                }
+            });
+
+            const ctx2 = document.getElementById('servicesChart').getContext('2d');
+            servicesChart = new Chart(ctx2, {
+                type: 'doughnut',
+                data: {
+                    labels: [],
+                    datasets: [{
+                        data: [],
+                        backgroundColor: [
+                            '#00d4ff', '#ff6b6b', '#ffd93d', '#6bcb77', 
+                            '#4d96ff', '#ff6b9d', '#a66cff', '#ff9f43'
+                        ],
+                        borderWidth: 1,
+                        borderColor: '#0a0e17'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: true,
+                    aspectRatio: 1.5,
+                    plugins: {
+                        legend: { 
+                            position: 'bottom',
+                            labels: { 
+                                color: '#8b9bb5',
+                                font: { size: 8 },
+                                padding: 6,
+                                boxWidth: 10
+                            }
+                        }
+                    },
+                    cutout: '60%'
+                }
+            });
+        }
+
+        // FIXED: Count today's events - properly handles different timestamp formats
+        function countTodaysEvents() {
+            const today = new Date();
+            const todayStr = today.toDateString();
+            
+            let count = 0;
+            const eventsToCheck = events.length > 0 ? events : [];
+            
+            eventsToCheck.forEach(event => {
+                try {
+                    let eventDate = null;
+                    
+                    // Try different timestamp formats
+                    if (event.timestamp) {
+                        // Try parsing the timestamp
+                        const ts = event.timestamp;
+                        
+                        // If it's a string like "2026-07-10 14:30:22"
+                        if (typeof ts === 'string') {
+                            // Replace 'T' with space and remove timezone info
+                            const cleanTs = ts.replace('T', ' ').replace(/[+-]\d{2}:\d{2}$/, '').replace('Z', '');
+                            const parsed = new Date(cleanTs);
+                            if (!isNaN(parsed.getTime())) {
+                                eventDate = parsed;
+                            }
+                        } else if (typeof ts === 'number') {
+                            // If it's a timestamp number
+                            eventDate = new Date(ts);
+                        } else if (ts instanceof Date) {
+                            eventDate = ts;
+                        }
+                    }
+                    
+                    // If we got a valid date, check if it's today
+                    if (eventDate && !isNaN(eventDate.getTime())) {
+                        if (eventDate.toDateString() === todayStr) {
+                            count++;
+                        }
+                    }
+                } catch (e) {
+                    // Skip events with invalid timestamps
+                }
+            });
+            
+            return count;
+        }
+
+        // Update stats and charts
+        function updateStats(stats) {
+            document.getElementById('totalAttacks').textContent = stats.total_attacks || 0;
+            document.getElementById('uniqueIPs').textContent = stats.unique_ips || 0;
+            document.getElementById('servicesAttacked').textContent = Object.keys(stats.services || {}).length || 0;
+            
+            // FIXED: Use our own calculation for Events Today
+            const todayCount = getFilteredTodayCount();
+            document.getElementById('eventsToday').textContent = todayCount;
+            
+            document.getElementById('eventCount').textContent = events.length;
+            document.getElementById('lastUpdate').textContent = `Last update: ${new Date().toLocaleTimeString()}`;
+            updateFilterCounts();
+
+            // Update hourly chart
+            if (hourlyChart) {
+                const hourlyData = Array(24).fill(0);
+                Object.entries(stats.hourly_attacks || {}).forEach(([hour, count]) => {
+                    if (hour >= 0 && hour < 24) hourlyData[hour] = count;
+                });
+                hourlyChart.data.datasets[0].data = hourlyData;
+                hourlyChart.update();
+            }
+
+            // Update services chart
+            if (servicesChart) {
+                const services = stats.services || {};
+                const labels = Object.keys(services).slice(0, 6);
+                const data = Object.values(services).slice(0, 6);
+                servicesChart.data.labels = labels;
+                servicesChart.data.datasets[0].data = data;
+                servicesChart.update();
+            }
+
+            updateTopList('topUsernames', stats.top_usernames || {});
+            updateTopList('topPasswords', stats.top_passwords || {});
+        }
+
+        function updateTopList(elementId, data) {
+            const container = document.getElementById(elementId);
+            const entries = Object.entries(data);
+            
+            if (entries.length === 0) {
+                container.innerHTML = `
+                    <div class="empty-state">
+                        <i class="bi bi-inbox"></i>
+                        <p>No credentials captured</p>
+                    </div>
+                `;
+                return;
+            }
+
+            let html = '<div class="list-group">';
+            entries.slice(0, 8).forEach(([value, count]) => {
+                const displayValue = value || '(empty)';
+                html += `
+                    <div class="list-group-item d-flex justify-content-between align-items-center">
+                        <span class="credential-badge">${escapeHtml(displayValue)}</span>
+                        <span class="badge bg-primary rounded-pill">${count}</span>
+                    </div>
+                `;
+            });
+            html += '</div>';
+            container.innerHTML = html;
+        }
+
+        // Add event to table with checkbox
+        function addEventToTable(event, index) {
+            const tbody = document.getElementById('eventTableBody');
+
+            if (currentAttackFilter !== 'ALL' &&
+                getAttackType(event) !== currentAttackFilter) {
+                return;
+            }
+            
+            if (tbody.children.length === 1 && tbody.children[0].colSpan === 6) {
+                tbody.innerHTML = '';
+            }
+
+            const row = document.createElement('tr');
+            row.className = 'alert-new-event';
+            row.dataset.eventId = index;
+            
+            const timestamp = event.timestamp ? new Date(event.timestamp).toLocaleString() : 'N/A';
+            const username = event.username || '-';
+            const password = event.password || '-';
+            
+            row.innerHTML = `
+                <td class="checkbox-column">
+                    <input type="checkbox" class="event-checkbox" data-index="${index}" onchange="toggleEventSelection(${index})">
+                </td>
+                <td style="font-size: 0.75rem;">${timestamp}</td>
+                <td><span class="badge-ip">${event.src_ip || 'Unknown'}</span></td>
+                <td><span class="badge-service">${event.service || 'Unknown'}</span></td>
+                <td>${username !== '-' ? `<span class="credential-badge">${escapeHtml(username)}</span>` : '-'}</td>
+                <td>${password !== '-' ? `<span class="credential-badge">${escapeHtml(password)}</span>` : '-'}</td>
+            `;
+            
+            tbody.insertBefore(row, tbody.firstChild);
+            
+            // Keep only last 100 events
+            while (tbody.children.length > 100) {
+                tbody.removeChild(tbody.lastChild);
+            }
+            
+            // Rebuild event IDs after table update
+            rebuildEventIds();
+        }
+
+        function rebuildEventIds() {
+            const rows = document.querySelectorAll('#eventTableBody tr');
+
+            rows.forEach(row => {
+                const checkbox = row.querySelector('.event-checkbox');
+
+                if (checkbox) {
+                    const originalIndex = parseInt(checkbox.dataset.index, 10);
+
+                    checkbox.onchange = function() {
+                        toggleEventSelection(originalIndex);
+                    };
+
+                    row.dataset.eventId = originalIndex;
+                }
+            });
+        }
+
+        // Selection functions
+        function toggleEventSelection(index) {
+            const checkbox = document.querySelector(`.event-checkbox[data-index="${index}"]`);
+            if (checkbox) {
+                if (checkbox.checked) {
+                    selectedEvents.add(index);
+                    document.querySelector(`#eventTableBody tr[data-event-id="${index}"]`)?.classList.add('selected');
+                } else {
+                    selectedEvents.delete(index);
+                    document.querySelector(`#eventTableBody tr[data-event-id="${index}"]`)?.classList.remove('selected');
+                }
+                updateSelectionUI();
+            }
+        }
+
+        function toggleSelectAll() {
+            const selectAll = document.getElementById('selectAll');
+            const checkboxes = document.querySelectorAll('.event-checkbox');
+            
+            checkboxes.forEach((checkbox, idx) => {
+                checkbox.checked = selectAll.checked;
+                const row = document.querySelector(`#eventTableBody tr[data-event-id="${idx}"]`);
+                if (selectAll.checked) {
+                    selectedEvents.add(idx);
+                    row?.classList.add('selected');
+                } else {
+                    selectedEvents.delete(idx);
+                    row?.classList.remove('selected');
+                }
+            });
+            updateSelectionUI();
+        }
+
+        function clearSelection() {
+            selectedEvents.clear();
+            document.querySelectorAll('.event-checkbox').forEach(cb => cb.checked = false);
+            document.querySelectorAll('#eventTableBody tr').forEach(row => row.classList.remove('selected'));
+            document.getElementById('selectAll').checked = false;
+            updateSelectionUI();
+        }
+
+        function updateSelectionUI() {
+            const count = selectedEvents.size;
+            const toolbar = document.getElementById('selectionToolbar');
+            
+            if (count > 0) {
+                toolbar.classList.add('show');
+                document.getElementById('selectedCount').textContent = count;
+                document.getElementById('selectedCount2').textContent = count;
+                document.getElementById('selectedCount3').textContent = count;
+                document.getElementById('exportDropdownBtn').disabled = false;
+                document.getElementById('deleteSelectedBtn').disabled = false;
+            } else {
+                toolbar.classList.remove('show');
+                document.getElementById('exportDropdownBtn').disabled = true;
+                document.getElementById('deleteSelectedBtn').disabled = true;
+            }
+        }
+
+        // Export selected events (JSON or CSV)
+        function exportSelected(format = 'json') {
+            if (selectedEvents.size === 0) {
+                showToast('No events selected!', 'warning');
+                return;
+            }
+            
+            const selectedData = [];
+            const sortedIndices = Array.from(selectedEvents).sort((a, b) => b - a);
+            sortedIndices.forEach(index => {
+                if (events[index]) {
+                    selectedData.push(events[index]);
+                }
+            });
+            
+            if (selectedData.length === 0) {
+                showToast('Selected events not found!', 'danger');
+                return;
+            }
+
+            const timestamp = new Date().toISOString().slice(0,10);
+            
+            if (format === 'csv') {
+                // Export as CSV (Excel compatible)
+                const headers = ['Time', 'Source IP', 'Service', 'Username', 'Password', 'Log Type', 'Destination Port'];
+                const csvRows = selectedData.map(ev => {
+                    const time = ev.timestamp ? new Date(ev.timestamp).toLocaleString() : '';
+                    const src_ip = ev.src_ip || '';
+                    const service = ev.service || '';
+                    const username = ev.username || '';
+                    const password = ev.password || '';
+                    const logtype = ev.logtype || ev.log_type || '';
+                    const dst_port = ev.dst_port || ev.port || '';
+                    return [time, src_ip, service, username, password, logtype, dst_port]
+                        .map(field => `"${String(field).replace(/"/g, '""')}"`)
+                        .join(',');
+                });
+                const csvContent = [headers.join(','), ...csvRows].join('\n');
+                const blob = new Blob([csvContent], {type: 'text/csv;charset=utf-8;'});
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `opencanary-export-${timestamp}-${selectedData.length}-events.csv`;
+                a.click();
+                URL.revokeObjectURL(url);
+                showToast(`✅ Exported ${selectedData.length} events as CSV!`, 'success');
+            } else {
+                // Default: JSON
+                const blob = new Blob([JSON.stringify(selectedData, null, 2)], {type: 'application/json'});
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `opencanary-export-${timestamp}-${selectedData.length}-events.json`;
+                a.click();
+                URL.revokeObjectURL(url);
+                showToast(`✅ Exported ${selectedData.length} events as JSON!`, 'success');
+            }
+            
+            // Close dropdowns
+            document.querySelectorAll('.dropdown-menu-custom').forEach(m => m.classList.remove('show'));
+        }
+
+        // Delete selected events (frontend only)
+        function deleteSelected() {
+            if (selectedEvents.size === 0) {
+                showToast('No events selected!', 'warning');
+                return;
+            }
+            
+            if (!confirm(`Delete ${selectedEvents.size} selected event(s)? This only removes them from the display, not the log file.`)) {
+                return;
+            }
+            
+            const sortedIndices = Array.from(selectedEvents).sort((a, b) => b - a);
+            sortedIndices.forEach(index => {
+                if (events[index]) {
+                    events.splice(index, 1);
+                }
+            });
+            
+            clearSelection();
+            renderEvents();
+            updateFilterCounts();
+            updateFilteredDashboard();
+            showToast(`🗑️ Deleted ${sortedIndices.length} event(s) from display`, 'danger');
+        }
+
+        function renderEvents() {
+            const tbody = document.getElementById('eventTableBody');
+            tbody.innerHTML = '';
+
+            const filteredEvents = getFilteredEvents();
+
+            if (filteredEvents.length === 0) {
+                const label = currentAttackFilter === 'ALL'
+                    ? 'No events to display'
+                    : `No ${currentAttackFilter} attacks to display`;
+
+                tbody.innerHTML =
+                    `<tr><td colspan="6" class="text-center text-secondary">${label}</td></tr>`;
+                updateFilterCounts();
+                return;
+            }
+
+            filteredEvents.forEach(event => {
+                const originalIndex = events.indexOf(event);
+                addEventToTable(event, originalIndex);
+            });
+
+            updateFilterCounts();
+        }
+
+        // Update stats from local events array
+        function updateStatsFromEvents() {
+            const stats = {
+                total_attacks: events.length,
+                unique_ips: new Set(events.map(e => e.src_ip)).size,
+                services: {},
+                top_passwords: {},
+                top_usernames: {},
+                hourly_attacks: {}
+            };
+            
+            events.forEach(event => {
+                const service = event.service || 'Unknown';
+                stats.services[service] = (stats.services[service] || 0) + 1;
+                
+                if (event.username) {
+                    stats.top_usernames[event.username] = (stats.top_usernames[event.username] || 0) + 1;
+                }
+                if (event.password) {
+                    stats.top_passwords[event.password] = (stats.top_passwords[event.password] || 0) + 1;
+                }
+                
+                try {
+                    let hour = null;
+                    if (event.timestamp) {
+                        const ts = event.timestamp;
+                        if (typeof ts === 'string') {
+                            const cleanTs = ts.replace('T', ' ').replace(/[+-]\d{2}:\d{2}$/, '').replace('Z', '');
+                            const parsed = new Date(cleanTs);
+                            if (!isNaN(parsed.getTime())) {
+                                hour = parsed.getHours();
+                            }
+                        } else if (typeof ts === 'number') {
+                            hour = new Date(ts).getHours();
+                        } else if (ts instanceof Date) {
+                            hour = ts.getHours();
+                        }
+                    }
+                    if (hour !== null && hour >= 0 && hour < 24) {
+                        stats.hourly_attacks[hour] = (stats.hourly_attacks[hour] || 0) + 1;
+                    }
+                } catch {}
+            });
+            
+            stats.unique_ips = new Set(events.map(e => e.src_ip)).size;
+            updateStats(stats);
+        }
+
+        // MANUAL REFRESH - with spinning animation
+        function manualRefresh() {
+            const btn = document.getElementById('manualRefreshBtn');
+            btn.classList.add('spinning');
+            
+            showToast('🔄 Refreshing dashboard...', 'info');
+            
+            Promise.all([
+                fetch('/api/stats').then(res => res.json()),
+                fetch('/api/events').then(res => res.json())
+            ])
+            .then(([statsData, eventsData]) => {
+                events = eventsData;
+                clearSelection();
+                renderEvents();
+                updateFilterCounts();
+                updateFilteredDashboard();
+                showToast('✅ Dashboard refreshed successfully!', 'success');
+            })
+            .catch(err => {
+                console.error('Error refreshing:', err);
+                showToast('❌ Error refreshing dashboard', 'danger');
+            })
+            .finally(() => {
+                setTimeout(() => {
+                    btn.classList.remove('spinning');
+                }, 600);
+            });
+        }
+
+        // Toast notification
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toastContainer');
+            const toast = document.createElement('div');
+            toast.className = `toast-item ${type}`;
+            toast.textContent = message;
+            container.appendChild(toast);
+            
+            setTimeout(() => {
+                toast.style.animation = 'slideOut 0.3s ease';
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+
+        function escapeHtml(str) {
+            const div = document.createElement('div');
+            div.textContent = str;
+            return div.innerHTML;
+        }
+
+        // Socket.IO event handlers
+        socket.on('connect', () => {
+            console.log('Connected to server');
+            document.getElementById('liveStatus').textContent = 'LIVE';
+            document.getElementById('liveStatus').style.background = '#00e676';
+        });
+
+        socket.on('disconnect', () => {
+            document.getElementById('liveStatus').textContent = 'OFFLINE';
+            document.getElementById('liveStatus').style.background = '#ff5252';
+        });
+
+        socket.on('new_event', (event) => {
+            events.unshift(event);
+            if (events.length > 1000) events.pop();
+
+            renderEvents();
+            updateFilterCounts();
+            updateFilteredDashboard();
+
+            showToast(
+                `🛡️ New ${getAttackType(event)} attack from ${event.src_ip || 'unknown'} on ${event.service || 'unknown'}`,
+                'warning'
+            );
+        });
+
+        socket.on('stats_update', (stats) => {
+            updateFilterCounts();
+            updateFilteredDashboard();
+        });
+
+        // Initial load
+        function loadInitialData() {
+            fetch('/api/stats')
+                .then(res => res.json())
+                .then(stats => {
+                    updateStats(stats);
+                })
+                .catch(err => console.error('Error loading stats:', err));
+
+            fetch('/api/events')
+                .then(res => res.json())
+                .then(data => {
+                    events = data;
+                    renderEvents();
+                    updateFilterCounts();
+                    updateFilteredDashboard();
+                })
+                .catch(err => console.error('Error loading events:', err));
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            initCharts();
+            setAttackFilter('ALL');
+            loadInitialData();
+        });
+        
+        // Auto-refresh stats every 5 seconds
+        setInterval(() => {
+            fetch('/api/stats')
+                .then(res => res.json())
+                .then(() => {
+                    // Keep the selected sidebar filter active.
+                    // Recalculate statistics from the filtered local events
+                    // instead of replacing them with the server's ALL-events stats.
+                    updateFilterCounts();
+                    updateFilteredDashboard();
+                })
+                .catch(err => console.error('Error auto-refreshing stats:', err));
+        }, 5000);
+
+        // Auto-refresh events every 15 seconds
+        setInterval(() => {
+            fetch('/api/events')
+                .then(res => res.json())
+                .then(data => {
+                    if (data.length !== events.length) {
+                        events = data;
+                        const wasSelected = selectedEvents.size > 0;
+                        if (wasSelected) {
+                            const selectedData = [];
+                            const sortedIndices = Array.from(selectedEvents).sort((a, b) => b - a);
+                            sortedIndices.forEach(index => {
+                                if (events[index]) {
+                                    selectedData.push(events[index]);
+                                }
+                            });
+                            clearSelection();
+                            selectedData.forEach(event => {
+                                const newIndex = events.indexOf(event);
+                                if (newIndex !== -1) {
+                                    selectedEvents.add(newIndex);
+                                }
+                            });
+                        } else {
+                            clearSelection();
+                        }
+                        renderEvents();
+                        updateFilterCounts();
+                        updateFilteredDashboard();
+                    }
+                })
+                .catch(err => console.error('Error auto-refreshing events:', err));
+        }, 15000);
+    </script>
+</div><!-- /.main-content -->
+</body>
+</html>
